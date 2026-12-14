@@ -1,0 +1,19 @@
+
+AWSTemplateFormatVersion: '2010-09-09'
+Description: Intentionally vulnerable CloudFormation template for AIOps demonstration
+
+Parameters:
+  SSHLocation:
+    Type: String
+    Description: Authorized IPv4 address in CIDR notation (use /32 for one IP).
+
+Resources:
+  DemoSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: Demo security group with an intentional SSH vulnerability
+      SecurityGroupIngress:
+        - IpProtocol: tcp
+          FromPort: 22
+          ToPort: 22
+          CidrIp: !Ref SSHLocation
