@@ -283,7 +283,7 @@ Please analyze the findings and explain the proposed fix.
             ],
             "stream": False
         },
-        timeout=180
+        timeout=300
     )
 
     response.raise_for_status()
