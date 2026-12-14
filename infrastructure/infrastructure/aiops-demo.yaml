@@ -1,0 +1,157 @@
+
+AWSTemplateFormatVersion: '2010-09-09'
+
+Description: >
+  AIOps demonstration infrastructure with an EC2 web server,
+  restricted SSH access, and CloudWatch CPU monitoring.
+
+Parameters:
+
+  InstanceType:
+    Type: String
+    Default: t3.micro
+    AllowedValues:
+      - t3.micro
+      - t3.small
+      - t3.medium
+    Description: EC2 instance size for the web application.
+
+  KeyName:
+    Type: String
+    Default: ''
+    Description: Optional EC2 key pair name.
+
+  SSHLocation:
+    Type: String
+    Default: 127.0.0.1/32
+    Description: Trusted IP address allowed to connect using SSH.
+
+Conditions:
+
+  HasKeyPair: !Not
+    - !Equals
+      - !Ref KeyName
+      - ''
+
+Resources:
+
+  WebSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: Security group for AIOps demo web server
+      SecurityGroupIngress:
+        - IpProtocol: tcp
+          FromPort: 80
+          ToPort: 80
+          CidrIp: 0.0.0.0/0
+
+  SSHIngressRule:
+    Type: AWS::EC2::SecurityGroupIngress
+    Condition: HasKeyPair
+    Properties:
+      GroupId: !GetAtt WebSecurityGroup.GroupId
+      IpProtocol: tcp
+      FromPort: 22
+      ToPort: 22
+      CidrIp: !Ref SSHLocation
+
+  EC2Role:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service:
+                - ec2.amazonaws.com
+            Action:
+              - sts:AssumeRole
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore
+
+  EC2InstanceProfile:
+    Type: AWS::IAM::InstanceProfile
+    Properties:
+      Roles:
+        - !Ref EC2Role
+
+  WebServer:
+    Type: AWS::EC2::Instance
+    Properties:
+      ImageId: '{{resolve:ssm:/aws/service/ami-amazon-linux-latest/al2023-ami-kernel-default-x86_64}}'
+      InstanceType: !Ref InstanceType
+      KeyName: !If
+        - HasKeyPair
+        - !Ref KeyName
+        - !Ref AWS::NoValue
+      IamInstanceProfile: !Ref EC2InstanceProfile
+      SecurityGroupIds:
+        - !GetAtt WebSecurityGroup.GroupId
+
+      Tags:
+        - Key: Name
+          Value: AIOps-Demo-WebServer
+
+      UserData:
+        Fn::Base64: |
+          #!/bin/bash
+          dnf install -y httpd
+          systemctl enable httpd
+          systemctl start httpd
+
+          cat > /var/www/html/index.html <<'EOF'
+          <html>
+          <head>
+            <title>AIOps AWS Project</title>
+          </head>
+          <body>
+            <h1>AIOps AWS Infrastructure Project</h1>
+            <p>EC2 web server deployed successfully using CloudFormation.</p>
+            <p>CloudWatch monitoring is enabled.</p>
+          </body>
+          </html>
+          EOF
+
+  CPUAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: AIOps-High-CPU-Alarm
+      AlarmDescription: Alarm when EC2 CPU utilization exceeds 70 percent.
+      Namespace: AWS/EC2
+      MetricName: CPUUtilization
+      Dimensions:
+        - Name: InstanceId
+          Value: !Ref WebServer
+      Statistic: Average
+      Period: 300
+      EvaluationPeriods: 1
+      DatapointsToAlarm: 1
+      Threshold: 70
+      ComparisonOperator: GreaterThanThreshold
+      TreatMissingData: notBreaching
+
+Outputs:
+
+  InstanceId:
+    Description: EC2 instance ID
+    Value: !Ref WebServer
+
+  PublicIP:
+    Description: Public IP address of web server
+    Value: !GetAtt WebServer.PublicIp
+
+  WebsiteURL:
+    Description: Web application URL
+    Value: !Join
+      - ''
+      - - 'http://'
+        - !GetAtt WebServer.PublicDnsName
+
+  SecurityGroupId:
+    Description: Web server security group
+    Value: !GetAtt WebSecurityGroup.GroupId
+
+  CPUAlarmName:
+    Description: CloudWatch CPU alarm
+    Value: !Ref CPUAlarm
